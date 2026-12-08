@@ -1,0 +1,5 @@
+uvicorn==0.34.0
+pandas==2.2.3
+kagglehub==0.3.6
+pytest==8.3.4
+httpx==0.28.1

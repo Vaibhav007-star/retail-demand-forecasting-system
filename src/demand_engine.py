@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import HistGradientBoostingRegressor
 from sklearn.linear_model import Ridge
@@ -16,6 +15,8 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 
 def build_demand_artifacts(project_root: Path) -> dict[str, Any]:
+    import pandas as pd
+
     raw_csv = project_root / "data" / "raw" / "walmart_sales.csv"
     if not raw_csv.exists():
         raise FileNotFoundError(f"Missing raw Walmart sales CSV at {raw_csv}. Run scripts/fetch_data.py first.")
@@ -64,15 +65,15 @@ def build_demand_artifacts(project_root: Path) -> dict[str, Any]:
     train_mask = model_df["Date"] < cutoff_date
     test_mask = ~train_mask
 
-    X_train = model_df.loc[train_mask, cat_cols + num_cols]
+    X_train = model_df.loc[train_mask, cat_cols + num_cols].to_numpy(dtype=np.float64)
     y_train = model_df.loc[train_mask, "Weekly_Sales"].to_numpy(dtype=np.float64)
-    X_test = model_df.loc[test_mask, cat_cols + num_cols]
+    X_test = model_df.loc[test_mask, cat_cols + num_cols].to_numpy(dtype=np.float64)
     y_test = model_df.loc[test_mask, "Weekly_Sales"].to_numpy(dtype=np.float64)
 
     pre = ColumnTransformer(
         transformers=[
-            ("cat", OneHotEncoder(handle_unknown="ignore", sparse_output=False), cat_cols),
-            ("num", StandardScaler(), num_cols),
+            ("cat", OneHotEncoder(handle_unknown="ignore", sparse_output=False), [0]),
+            ("num", StandardScaler(), list(range(1, 1 + len(num_cols)))),
         ]
     )
 
@@ -227,25 +228,26 @@ class DemandForecastService:
             raise KeyError(f"Unknown store={store}")
 
         month = max(1, min(12, int(np.ceil(week_of_year / 4.34))))
-        row = pd.DataFrame(
+        row = np.array(
             [
-                {
-                    "Store": store,
-                    "Holiday_Flag": int(is_holiday),
-                    "Temperature": float(temperature),
-                    "Fuel_Price": prof["fuel_price"],
-                    "CPI": prof["cpi"],
-                    "Unemployment": prof["unemployment"],
-                    "month": month,
-                    "week_of_year": int(week_of_year),
-                    "sin_week": float(np.sin(2.0 * np.pi * week_of_year / 52.0)),
-                    "cos_week": float(np.cos(2.0 * np.pi * week_of_year / 52.0)),
-                    "lag_1": prof["lag_1"],
-                    "lag_4": prof["lag_4"],
-                    "rolling_mean_4": prof["rolling_mean_4"],
-                    "rolling_std_4": prof["rolling_std_4"],
-                }
-            ]
+                [
+                    float(store),
+                    float(is_holiday),
+                    float(temperature),
+                    float(prof["fuel_price"]),
+                    float(prof["cpi"]),
+                    float(prof["unemployment"]),
+                    float(month),
+                    float(week_of_year),
+                    float(np.sin(2.0 * np.pi * week_of_year / 52.0)),
+                    float(np.cos(2.0 * np.pi * week_of_year / 52.0)),
+                    float(prof["lag_1"]),
+                    float(prof["lag_4"]),
+                    float(prof["rolling_mean_4"]),
+                    float(prof["rolling_std_4"]),
+                ]
+            ],
+            dtype=np.float64,
         )
         pred_weekly = max(1000.0, float(self.model.predict(row)[0]))
         daily_demand = pred_weekly / 7.0
