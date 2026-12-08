@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DemandCast — Retail Demand &amp; Inventory Control Tower</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/css/demand.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">📦</div>
+      <div>
+        <h1>DemandCast Control Tower</h1>
+        <p class="subtitle">Chronological Retail Demand Forecasting · Safety Stock &amp; Reorder Engine</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span class="pill-badge">{{ metrics.num_stores }} Stores · {{ "{:,}".format(metrics.total_records) }} Weeks</span>
+      <span class="pill-badge accent">{{ metrics.best_model }} · MAPE {{ metrics.mape_pct }}%</span>
+      <button id="themeToggle" class="btn-ghost" type="button">☀ Light</button>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="kpi-strip">
+      <article class="kpi-card">
+        <span class="kpi-label">Future Test MAPE / R²</span>
+        <strong class="kpi-val mono">{{ metrics.mape_pct }}% / {{ metrics.r2 }}</strong>
+        <span class="kpi-sub">Cutoff: {{ metrics.cutoff_date }} · MAE ${{ "{:,.0f}".format(metrics.mae) }}</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Holiday Demand Lift</span>
+        <strong class="kpi-val mono amber-txt">+{{ metrics.holiday_lift_pct }}%</strong>
+        <span class="kpi-sub">${{ "{:,.0f}".format(metrics.avg_holiday_sales) }} vs ${{ "{:,.0f}".format(metrics.avg_non_holiday_sales) }}</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Forecast Weekly Demand</span>
+        <strong id="kpiWeekly" class="kpi-val mono accent-txt">--</strong>
+        <span id="kpiDaily" class="kpi-sub">Daily run-rate: --</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Reorder Point / Safety Stock</span>
+        <strong id="kpiReorder" class="kpi-val mono emerald-txt">--</strong>
+        <span id="kpiSafety" class="kpi-sub">Safety buffer: --</span>
+      </article>
+    </section>
+
+    <section class="workspace-grid">
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>Demand &amp; Inventory Replenishment Simulator</h2>
+            <p class="muted">Simulate future store week, holiday effect, lead time, and service-level Z</p>
+          </div>
+        </div>
+        <form id="forecastForm" class="sim-form">
+          <div class="field-grid">
+            <label>
+              <span>Store ID (1 – 45)</span>
+              <select id="inStore">
+                {% for s in metrics.stores %}
+                <option value="{{ s }}" {% if s == 1 %}selected{% endif %}>Store #{{ s }}</option>
+                {% endfor %}
+              </select>
+            </label>
+            <label>
+              <span>Week of Year (1 – 52)</span>
+              <input type="number" id="inWeek" min="1" max="52" value="47" required />
+            </label>
+          </div>
+          <div class="field-grid">
+            <label>
+              <span>Holiday Week</span>
+              <select id="inHoliday">
+                <option value="0">Standard Week</option>
+                <option value="1" selected>Major Holiday Week</option>
+              </select>
+            </label>
+            <label>
+              <span>Temperature (°F)</span>
+              <input type="number" id="inTemp" min="-10" max="110" step="0.5" value="58" required />
+            </label>
+          </div>
+          <div class="field-grid">
+            <label>
+              <span>Supplier Lead Time (Days)</span>
+              <input type="number" id="inLead" min="1" max="28" value="7" required />
+            </label>
+            <label>
+              <span>Service Level Target</span>
+              <select id="inServiceZ">
+                <option value="1.28">90% Service (Z=1.28)</option>
+                <option value="1.65" selected>95% Service (Z=1.65)</option>
+                <option value="2.33">99% Service (Z=2.33)</option>
+              </select>
+            </label>
+          </div>
+          <button type="submit" class="btn-primary">Forecast Demand &amp; Reorder Policy</button>
+        </form>
+
+        <div class="chart-box">
+          <canvas id="seriesChart" height="190"></canvas>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <div>
+            <h2>3D Demand Surface (Store × Month × Sales)</h2>
+            <p class="muted">45 stores × 12 months with Gold Beacon tracking your selected Store &amp; Month</p>
+          </div>
+        </div>
+        <div class="surface-wrap">
+          <canvas id="demand3dCanvas"></canvas>
+          <div id="demand3dFallback" class="fallback hidden">WebGL 3D view unavailable. Use the time-series and model benchmark charts.</div>
+        </div>
+        <div class="chart-box">
+          <canvas id="benchChart" height="165"></canvas>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="/static/js/demand.js"></script>
+</body>
+</html>
